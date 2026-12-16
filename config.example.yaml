@@ -1,0 +1,74 @@
+# Local Sequential Multi-Modal AI Pipeline Configuration
+# Copy this file to config.yaml and adjust paths/models for your machine.
+
+llm:
+  # Supported provider modes: ollama | lmstudio | llamacpp | openai
+  provider: "ollama"
+  base_url: "http://127.0.0.1:11434/v1"
+  model: "qwen2.5:7b"
+  # Environment variable name holding an optional API key (used for remote APIs)
+  api_key_env: "LLM_API_KEY"
+  # Fallback key for local OpenAI-compatible servers that do not enforce auth
+  default_api_key: "ollama"
+  temperature: 0.4
+  max_tokens: 1024
+  # Mandatory 0 for Ollama so VRAM is evicted immediately after every response
+  keep_alive: 0
+  max_steps: 6
+  timeout_seconds: 120
+
+image:
+  provider: "comfyui"
+  base_url: "http://127.0.0.1:8188"
+  output_dir: "outputs/images"
+  timeout_seconds: 300
+  # Mandatory true: calls POST /free with unload_models + free_memory after image retrieval
+  unload_after_gen: true
+  active_profile: "flux3_klein"
+
+  profiles:
+    flux3_klein:
+      system_prompt_file: "prompts/flux3_klein.txt"
+      workflows:
+        t2i: "workflows/flux3_klein_t2i_api.json"
+        i2i: "workflows/flux3_klein_i2i_api.json"
+        mi2i: "workflows/flux3_klein_mi2i_api.json"
+      nodes:
+        prompt_id: "6"
+        sampler_id: "3"
+        upsampler_toggle_id: "12"
+        save_id: "9"
+        image_input_ids: ["13", "14", "15", "16"]
+      enable_upsampler: false
+
+    animagine_xl:
+      system_prompt_file: "prompts/animagine_xl_tags.txt"
+      workflows:
+        t2i: "workflows/animagine_t2i_api.json"
+      nodes:
+        prompt_id: "6"
+        sampler_id: "3"
+        save_id: "9"
+      enable_upsampler: false
+
+mesh3d:
+  provider: "subprocess"
+  # Supported backends: trellis | hunyuan3d
+  backend: "trellis"
+  python_executable: "D:\\LocalAI\\runtimes\\3d-venv\\Scripts\\python.exe"
+  worker_script: "scripts/run_3d_worker.py"
+  output_dir: "outputs/meshes"
+  timeout_seconds: 600
+  hf_home: "D:\\LocalAI\\models\\huggingface"
+  pytorch_cuda_alloc_conf: "expandable_segments:True"
+  low_vram: true
+
+paths:
+  comfyui_dir: "D:\\LocalAI\\runtimes\\ComfyUI"
+  ollama_models_dir: "D:\\LocalAI\\models\\ollama"
+  hf_home: "D:\\LocalAI\\models\\huggingface"
+  logs_dir: "logs"
+
+ui:
+  server_name: "127.0.0.1"
+  server_port: 7860

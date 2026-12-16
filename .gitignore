@@ -1,0 +1,44 @@
+# Local outputs, history, and logs
+outputs/
+history/
+logs/
+
+# Local config and secrets
+config.yaml
+.env
+
+# Virtual environments & Python caches
+.venv/
+venv/
+env/
+3d-venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Binary model weights and generated media
+*.safetensors
+*.ckpt
+*.gguf
+*.bin
+*.pt
+*.pth
+*.onnx
+*.glb
+*.gltf
+*.obj
+*.fbx
+*.ply
+*.png
+*.jpg
+*.jpeg
+*.webp
+
+# OS / IDE noise
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
