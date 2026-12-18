@@ -28,10 +28,11 @@ Running an LLM, a modern diffusion model, and an image-to-3D reconstruction mode
   - **ComfyUI (2D):** Cleared via `POST /free` (`unload_models` + `free_memory`).
   - **3D Generator:** Runs in an isolated subprocess that releases 100% of VRAM upon exit.
 - **Standalone 4-Tab Browser UI (Gradio):**
-  1. **Full Pipeline:** One-click Text $\rightarrow$ 2D Image $\rightarrow$ Interactive 3D Viewer.
-  2. **LLM Chat:** Direct prompt brainstorming and refinement with your local LLM.
-  3. **2D Image Generation:** Standalone concept art generation via ComfyUI API.
-  4. **Image-to-3D:** Upload any existing 2D image to generate a 3D mesh.
+  1. **Full Pipeline (`Text -> 2D -> 3D`):** One-click Text (with optional reference images) $\rightarrow$ 2D Image $\rightarrow$ Interactive 3D Viewer.
+  2. **LLM Chat Only:** Direct chat with your configured OpenAI-compatible/Ollama LLM (`keep_alive: 0` VRAM eviction).
+  3. **2D Image Only:** Direct prompt-to-ComfyUI generation without loading the LLM.
+  4. **3D Mesh Only:** Upload any local PNG to generate a `.glb` mesh via the isolated 3D worker.
+- **Dynamic Image Model Profiles:** Switch profiles (`flux3_klein`, `animagine_xl`, etc.) on the fly from the UI dropdown—automatically loading the profile's system prompt file, selecting `t2i` / `i2i` / `mi2i` workflows from reference image count, and injecting `enable_upsampler`.
 - **Modular & Swappable Stack:** Model weights, runtimes, and Hugging Face/Ollama caches are decoupled from the codebase and managed via `config.yaml` and `.env`.
 
 ---
@@ -63,22 +64,36 @@ All heavy model weights, caches, and third-party runtimes live outside the Git r
 
 ```text
 local-3d-agent/
-├── app.py                     # 4-tab Gradio web interface
-├── main.py                    # CLI entry point & preflight environment checks
-├── config.yaml                # Model endpoints, workflow paths, and node mappings
-├── .env.example               # Template for local paths and environment overrides
-├── requirements.txt           # Lightweight orchestrator & UI dependencies
+├── app.py                              # 4-tab Gradio web interface (http://127.0.0.1:7860)
+├── main.py                             # CLI entry point & `main.py --check` preflight checks
+├── start.ps1                           # One-click launcher (Ollama, ComfyUI --lowvram, checks, UI)
+├── config.example.yaml                 # Sanitized template (copy to gitignored config.yaml)
+├── .env.example                        # Optional LLM_API_KEY & second-drive env overrides
+├── requirements.txt                    # Lightweight orchestrator & UI dependencies
 ├── orchestrator/
-│   └── agent.py               # Sequential pipeline logic & VRAM eviction hooks
+│   ├── __init__.py
+│   ├── agent.py                        # Sequential OpenAI-SDK tool loop & profile prompt loader
+│   ├── tools.py                        # Tool schemas & sequential VRAM-logged dispatcher
+│   └── vram.py                         # `nvidia-smi` VRAM snapshot helper
 ├── providers/
-│   ├── llm_ollama.py          # Local OpenAI-compatible Ollama client
-│   ├── image_comfyui.py       # ComfyUI WebSocket/REST API client
-│   └── mesh_3d.py             # Subprocess runner for isolated 3D generation
+│   ├── __init__.py                     # Config-driven provider factories
+│   ├── base.py                         # Abstract ImageProvider / Mesh3DProvider & profile loader
+│   ├── image_comfyui.py                # ComfyUI WebSocket/REST client + mandatory POST /free
+│   └── mesh_subprocess.py              # Isolated 3D subprocess runner with timeout & cleanup
+├── prompts/
+│   ├── flux3_klein.txt                 # FLUX.3 Klein caption/edit system prompt
+│   └── animagine_xl_tags.txt           # Animagine XL Danbooru tag system prompt
+├── scripts/
+│   └── run_3d_worker.py                # Isolated worker inside `3d-venv` (Hunyuan3D-2 / TRELLIS)
 ├── workflows/
-│   └── comfy_flux_api.json    # Exported ComfyUI API workflow template
+│   ├── flux3_klein_t2i_api.json        # FLUX.3 Klein INT8 Text-to-Image API workflow
+│   ├── flux3_klein_i2i_api.json        # FLUX.3 Klein INT8 Image-to-Image API workflow
+│   ├── flux3_klein_mi2i_api.json       # FLUX.3 Klein INT8 Multi-Image API workflow
+│   ├── animagine_t2i_api.json          # Animagine XL Text-to-Image API workflow
+│   └── comfy_flux_api.json             # Generic SDXL/Flux API workflow template
 └── setup/
-    ├── setup_env.ps1          # Redirects OLLAMA_MODELS & HF_HOME off C:\
-    └── SETUP.md               # Step-by-step runtime installation guide
+    ├── setup_env.ps1                   # Redirects OLLAMA_MODELS & HF_HOME off C:\
+    └── SETUP.md                        # Step-by-step runtime installation guide
 ```
 
 ---
@@ -87,7 +102,7 @@ local-3d-agent/
 
 ### Prerequisites
 - **Hardware:** NVIDIA GPU with $\ge$ 8GB VRAM (tested on RTX 2080) & 32GB System RAM.
-- **Software:** Windows 10/11, Python 3.11, Git, CUDA Toolkit 12.4+, and MSVC v143 C++ Build Tools (for 3D extensions).
+- **Software:** Windows 10/11, Python 3.11, Git, and CUDA 12.4+. *(MSVC v143 C++ Build Tools + CUDA Toolkit are only required if compiling optional texture-painting extensions; shape-only Hunyuan3D-2 runs without them.)*
 
 ### 1. Clone & Configure Environment
 ```powershell
@@ -98,21 +113,24 @@ cd local-3d-agent
 py -3.11 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
+
+# Create your local config from the template
+Copy-Item config.example.yaml config.yaml
 ```
 
-Copy `.env.example` to `.env` and update paths in `config.yaml` to match your local Ollama, ComfyUI, and `3d-venv` installations.
+Update paths in `config.yaml` (if not using the default `D:\LocalAI\` layout), optionally copy `.env.example` to `.env` if using a remote OpenAI-compatible API, and follow [setup/SETUP.md](setup/SETUP.md) to set up Ollama, ComfyUI, and `D:\LocalAI\runtimes\3d-venv`.
 
-### 2. Start Local Services
-1. Start **Ollama** and pull the default LLM:
-   ```powershell
-   ollama pull qwen2.5:7b
-   ```
-2. Start **ComfyUI** (with your exported API workflow in `workflows/`):
-   ```powershell
-   python main.py
-   ```
+### 2. Pull the Default LLM
+```powershell
+ollama pull qwen2.5:7b
+```
 
-### 3. Run Preflight Checks & Launch UI
+### 3. Launch the Stack
+Run the one-click launcher (verifies Ollama, starts ComfyUI with `--lowvram` if not already running, runs `python main.py --check`, and launches the UI):
+```powershell
+.\start.ps1
+```
+Or start services manually and run:
 ```powershell
 python main.py --check
 python app.py
@@ -125,6 +143,6 @@ Open **`http://127.0.0.1:7860`** in your browser.
 
 - [x] Isolated multi-environment architecture (`local-3d-agent`, `ComfyUI`, `3d-venv`)
 - [x] Sequential VRAM eviction across Ollama, ComfyUI, and 3D subprocesses
-- [x] FLUX 3 Image Klein INT8 integration with CUDA-accelerated ComfyUI backend
-- [ ] Dynamic **Model Profiles** in `config.yaml` & Gradio UI (auto-switching system prompts and `t2i`/`i2i`/`mi2i` workflows)
+- [x] FLUX 3 Image Klein INT8 integration with ComfyUI API (`t2i`, `i2i`, `mi2i`)
+- [x] Dynamic **Model Profiles** in `config.yaml` & Gradio UI (auto-switching system prompts, `t2i`/`i2i`/`mi2i` workflows, and `enable_upsampler` toggle)
 - [ ] Batch generation and automated mesh post-processing / decimation
