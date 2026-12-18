@@ -91,7 +91,7 @@ local-3d-agent/
 
 ### 1. Clone & Configure Environment
 ```powershell
-git clone https://github.com/<your-username>/local-3d-agent.git
+git clone https://github.com/Jayjayxcv/local-3d-agent.git
 cd local-3d-agent
 
 # Create and activate the orchestrator virtual environment
